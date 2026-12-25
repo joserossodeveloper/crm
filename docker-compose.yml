@@ -1,0 +1,40 @@
+# CRM + PostgreSQL en tu propio servidor.
+# Antes crea el archivo .env con APP_SECRET, POSTGRES_PASSWORD y APP_URL (ver README).
+# Arranque:  docker compose up -d --build
+services:
+  crm:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Solo escucha en este equipo: hacia internet debe salir por un proxy con https.
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgres://crm:${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}@db:5432/crm
+      APP_SECRET: ${APP_SECRET:?Define APP_SECRET en .env}
+      APP_URL: ${APP_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/salud').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_DB: crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  datos:
