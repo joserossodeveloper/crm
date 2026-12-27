@@ -34,6 +34,7 @@ const contactActions = await import("@/server/actions/contacts");
 const adjust = await import("@/server/actions/settings");
 const sales = await import("@/server/actions/sales");
 const panel = await import("@/server/actions/platform");
+const { firstAdminFromEnv } = await import("@/server/first-admin");
 const provision = await import("@/server/provision");
 const { tenantBySlug } = await import("@/server/tenants");
 const crm = await import("@/server/queries/crm");
@@ -224,6 +225,22 @@ describe("panel de la plataforma", () => {
     expect(await panel.updateTenant({ id: sur.id, name: "Y", slug: "yy-1" })).toMatchObject(denied);
     expect(await panel.enterTenant({ id: sur.id })).toMatchObject(denied);
     expect((await fresh(sur)).status).toBe("activa");
+  });
+
+  it("la cuenta indicada al instalar se crea una sola vez", async () => {
+    const install = async (email: string, password: string) => {
+      vi.stubEnv("ADMIN_EMAIL", email);
+      vi.stubEnv("ADMIN_PASSWORD", password);
+      await firstAdminFromEnv().finally(() => vi.unstubAllEnvs());
+    };
+    await expect(install(adminEmail, "corta")).rejects.toThrow(/8 caracteres/);
+    await install(adminEmail.toUpperCase(), PASSWORD);
+    const created = await platformDb.select().from(admins);
+    expect(created).toMatchObject([{ name: "Administrador", email: adminEmail }]);
+    // Al reiniciar no cambia nada, aunque los valores sean otros o ya no sirvan.
+    await install(`otra-${run}@example.com`, "corta");
+    expect(await platformDb.select().from(admins)).toEqual(created);
+    adminId = created[0]!.id;
   });
 
   it("la configuración inicial se cierra después del primer administrador", async () => {

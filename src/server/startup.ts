@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { platformDb } from "@/db";
 import { migrateAll } from "@/db/migrate";
 import { secretKey } from "@/lib/crypto";
+import { firstAdminFromEnv } from "./first-admin";
 
 const ATTEMPTS = 30;
 
@@ -24,6 +25,7 @@ export async function startup() {
     secretKey(); // Falla al arrancar, y no a mitad de uso, si falta APP_SECRET.
     await waitForDatabase();
     await migrateAll();
+    await firstAdminFromEnv();
   } catch (err) {
     if (process.env.NODE_ENV !== "production") throw err;
     // Next seguiría encendido respondiendo errores. Al salir, Docker o el alojamiento lo reinician.

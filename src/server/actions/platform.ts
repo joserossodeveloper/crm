@@ -1,5 +1,5 @@
 "use server";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { platformDb } from "@/db";
@@ -17,6 +17,7 @@ import {
   type PlatformAdmin,
   revokeAdminSessions,
 } from "../auth";
+import { adminAccount, createFirstAdmin } from "../first-admin";
 import * as provision from "../provision";
 import { tenantById } from "../tenants";
 
@@ -40,20 +41,11 @@ const slug = z
 
 /* ------------------------------ Acceso ------------------------------ */
 
-const account = { name: f.required("Escribe tu nombre.", 120), email: f.requiredEmail, password: f.password };
-
 /** Primer arranque: crea a quien administra la plataforma. Solo funciona si todavía no hay nadie. */
 export async function setup(input: FormData): Promise<ActionResult> {
-  return runAction(z.object(account), input, async ({ password, ...v }) => {
-    const passwordHash = await hashPassword(password);
-    const id = await platformDb.transaction(async (tx) => {
-      // Dos registros simultáneos no crean dos administradores.
-      await tx.execute(sql`lock table ${admins} in exclusive mode`);
-      const [existing] = await tx.select({ id: admins.id }).from(admins).limit(1);
-      if (existing) throw new UserError("La plataforma ya está configurada. Entra con tu correo y contraseña.");
-      const [created] = await tx.insert(admins).values({ ...v, passwordHash }).returning({ id: admins.id });
-      return created!.id;
-    });
+  return runAction(adminAccount, input, async (v) => {
+    const id = await createFirstAdmin(v);
+    if (!id) throw new UserError("La plataforma ya está configurada. Entra con tu correo y contraseña.");
     await createAdminSession(id);
     return { redirectTo: "/admin" };
   });

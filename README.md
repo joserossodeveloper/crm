@@ -48,13 +48,40 @@ No hace falta instalar una base de datos: en local se guarda todo en la carpeta 
 
 WhatsApp solo puede entregar mensajes a una dirección pública con `https`, así que este paso va antes de conectarlo.
 
-> **Crea tu cuenta en cuanto publiques el CRM.** Quien abra primero la dirección verá la pantalla inicial y podrá quedarse con el panel.
+### Opción A: tu servidor, con el paquete listo
 
-### Opción A: tu servidor con Docker y nginx
-
-Necesitas Docker con Compose, nginx y un subdominio. Funciona junto a otros sitios del mismo servidor sin tocarlos.
+Necesitas un servidor Ubuntu o Debian con Docker y nginx, y un subdominio. Funciona junto a otros sitios del mismo servidor sin tocarlos.
 
 **1. Apunta el subdominio.** En el panel de tu dominio crea un registro `A` con nombre `crm` y la IP de tu servidor.
+
+**2. Arma el paquete** en tu computadora (en Windows, desde WSL). Crea `crm.zip`, con el programa ya compilado:
+
+```bash
+npm run paquete
+```
+
+**3. Súbelo e instálalo:**
+
+```bash
+scp crm.zip root@IP_DEL_SERVIDOR:/root/
+ssh root@IP_DEL_SERVIDOR
+```
+
+```bash
+cd /root && unzip -o crm.zip && cd crm && bash instalar.sh crm.tudominio.com
+```
+
+Pregunta tu nombre y tu correo, y al terminar muestra la dirección y tu contraseña. Prepara las claves, la base de datos, tu cuenta, el sitio de nginx, el certificado y una copia de seguridad cada noche.
+
+**Actualizar:** repite los pasos 2 y 3 con la versión nueva. Antes guarda una copia y, si la versión nueva no arranca, vuelve la anterior.
+
+Las demás órdenes (estado, contraseñas, copias de seguridad, quitarlo) están en [deploy/servidor/LEEME.md](deploy/servidor/LEEME.md).
+
+### Opción B: el mismo servidor, a mano
+
+Si prefieres compilarlo en el servidor y configurar nginx por tu cuenta. En esta opción, y en las dos siguientes, **crea tu cuenta en cuanto publiques el CRM**: quien abra primero la dirección verá la pantalla inicial y podrá quedarse con el panel. Para evitarlo, define antes `ADMIN_EMAIL` y `ADMIN_PASSWORD`.
+
+**1. Apunta el subdominio,** como en la opción A.
 
 **2. Descarga el CRM.**
 
@@ -112,7 +139,7 @@ Declara también `crm_default` como red externa en el `docker-compose.yml` de ng
 
 **Actualizar a una versión nueva:** haz un [respaldo](#seguridad-y-respaldos) y ejecuta `git pull && docker compose up -d --build`. Las tablas de todas las empresas se actualizan solas al arrancar.
 
-### Opción B: Render
+### Opción C: Render
 
 1. Crea una cuenta en [render.com](https://render.com) y conéctala con tu GitHub.
 2. Elige **New › Blueprint** y selecciona este repositorio. El archivo `render.yaml` crea el CRM, la base de datos y la clave de cifrado.
@@ -120,9 +147,9 @@ Declara también `crm_default` como red externa en el `docker-compose.yml` de ng
 
 El archivo usa los planes gratuitos para que puedas probar. **No sirven para trabajar con clientes reales**: la base de datos gratuita vence a los 30 días y después se borra, y el servicio se duerme tras 15 minutos sin visitas. Pasa los dos a un plan de pago desde el panel de Render antes de empezar en serio, y cambia también las dos líneas `plan: free` de `render.yaml` por el plan elegido, para que no se reviertan. Condiciones vigentes: [render.com/docs/free](https://render.com/docs/free).
 
-### Opción C: cualquier alojamiento con Node.js
+### Opción D: cualquier alojamiento con Node.js
 
-Necesita PostgreSQL y estas variables: `DATABASE_URL`, `APP_SECRET` y `APP_URL`. Luego `npm ci`, `npm run build` y `npm start`. Las tablas se crean y actualizan solas al arrancar. Pon delante un proxy con https como el de la opción A.
+Necesita PostgreSQL y estas variables: `DATABASE_URL`, `APP_SECRET` y `APP_URL`. Luego `npm ci`, `npm run build` y `npm start`. Las tablas se crean y actualizan solas al arrancar. Pon delante un proxy con https como el de la opción B.
 
 ## 3. Dar de alta a las empresas
 
@@ -175,7 +202,7 @@ Si agregaste tu propio número y Meta responde que no está registrado, usa **Re
 - **Los datos de cada empresa están en un esquema propio de PostgreSQL** (`emp_…`), con sus propios usuarios y sesiones. Cada consulta trabaja con una sola empresa, y si no hay ninguna definida, falla.
 - Los tokens de WhatsApp se guardan cifrados con `APP_SECRET`. Si pierdes o cambias esa clave, tendrás que volver a pegarlos.
 - El CRM rechaza cualquier aviso que no venga firmado por Meta.
-- Haz respaldos de la base de datos y guárdalos fuera del servidor. Con Docker: `docker compose exec -T db pg_dump -U crm crm > respaldo.sql`. Incluye a todas las empresas. En Render, revisa qué copias incluye tu plan.
+- Haz respaldos de la base de datos y guárdalos fuera del servidor. Con el paquete se hace uno cada noche en `/root/crm/respaldos`. A mano, con Docker: `docker compose exec -T db pg_dump -U crm crm > respaldo.sql`. Incluye a todas las empresas. En Render, revisa qué copias incluye tu plan.
 - Los archivos que llegan por WhatsApp se guardan dentro de la base de datos, así que un solo respaldo lo incluye todo.
 
 ## Problemas frecuentes
@@ -188,8 +215,8 @@ Si agregaste tu propio número y Meta responde que no está registrado, usa **Re
 | Conecté, pero no llegan mensajes | Que `messages` esté suscrito, que la app esté publicada en Meta y que la clave secreta sea la correcta. |
 | Un mensaje aparece en rojo | Debajo sale el motivo que dio Meta y el botón **Reintentar**. |
 | Los enlaces de cotizaciones no usan mi dominio | Define `APP_URL` con tu dominio y reinicia. |
-| Olvidé la contraseña del panel | Asigna otra desde el servidor: `docker compose exec crm node scripts/cambiar-clave.mjs correo nueva-clave`. |
-| En una empresa nadie puede entrar | Lo mismo, con su dirección al final: `… cambiar-clave.mjs correo nueva-clave su-empresa`. Sin Docker: `npm run cambiar-clave -- correo nueva-clave su-empresa`; en local, detén antes el CRM. |
+| Olvidé la contraseña del panel | Con el paquete, en `/root/crm`: `bash instalar.sh clave correo`. A mano: `docker compose exec crm node scripts/cambiar-clave.mjs correo nueva-clave`. |
+| En una empresa nadie puede entrar | Lo mismo, con su dirección al final: `bash instalar.sh clave correo su-empresa`, o `… cambiar-clave.mjs correo nueva-clave su-empresa`. Sin Docker: `npm run cambiar-clave -- correo nueva-clave su-empresa`; en local, detén antes el CRM. |
 
 ## Límites actuales
 
@@ -222,6 +249,7 @@ Las pruebas usan una base en memoria. Para correrlas en PostgreSQL usa una base 
 | `src/db/platform.ts` y `drizzle/plataforma/` | Tablas comunes: empresas, direcciones y administradores |
 | `src/app/[empresa]/` | Pantallas del CRM |
 | `src/app/admin/` | Panel de la plataforma |
+| `deploy/servidor/` | Instalador y paquete para el servidor |
 
 **Cómo se separan las empresas.** `db` solo funciona dentro de una empresa. Las acciones (`action()`), las consultas (`scoped()`) y las rutas (`tenantRoute()`) la toman de la dirección; fuera de ellas se usa `runInTenant()`. Lo común a todas se consulta con `platformDb`. Los enlaces se escriben sin la empresa (`/contactos`) con el `Link` de `src/components/link.tsx`, que la añade.
 

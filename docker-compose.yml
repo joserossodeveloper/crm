@@ -1,10 +1,21 @@
 # CRM + PostgreSQL en tu propio servidor.
-# Antes crea el archivo .env con APP_SECRET, POSTGRES_PASSWORD y APP_URL (ver README).
-# Arranque:  docker compose up -d --build
+# Lo normal es instalarlo con el paquete de deploy/servidor, que prepara todo solo (ver README).
+# A mano: crea antes el archivo .env con APP_SECRET, POSTGRES_PASSWORD y APP_URL, y arranca con
+#   docker compose up -d --build
+name: crm
+
+x-comun: &comun
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
 services:
   crm:
-    build: .
-    restart: unless-stopped
+    <<: *comun
+    # El paquete trae el programa ya compilado en ./programa; sin él, se compila aquí.
+    build: ${CRM_CODIGO:-.}
+    mem_limit: 1g
     ports:
       # Solo escucha en este equipo: hacia internet debe salir por un proxy con https.
       - "127.0.0.1:${CRM_PORT:-3000}:3000"
@@ -12,6 +23,10 @@ services:
       DATABASE_URL: postgres://crm:${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}@db:5432/crm
       APP_SECRET: ${APP_SECRET:?Define APP_SECRET en .env}
       APP_URL: ${APP_URL:-}
+      # La primera cuenta del panel. Después del primer arranque ya no se usan.
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
@@ -22,8 +37,9 @@ services:
       start_period: 30s
 
   db:
+    <<: *comun
     image: postgres:17
-    restart: unless-stopped
+    mem_limit: 768m
     environment:
       POSTGRES_USER: crm
       POSTGRES_DB: crm
@@ -31,7 +47,7 @@ services:
     volumes:
       - datos:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U crm"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm"]
       interval: 5s
       timeout: 5s
       retries: 10

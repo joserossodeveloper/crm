@@ -15,7 +15,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.plataforma.config.ts",
-    "cambiar-clave": "node scripts/cambiar-clave.mjs"
+    "cambiar-clave": "node scripts/cambiar-clave.mjs",
+    "paquete": "bash deploy/servidor/empaquetar.sh"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
