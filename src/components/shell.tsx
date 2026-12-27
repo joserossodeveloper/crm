@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import useSWR from "swr";
@@ -25,6 +25,7 @@ import { ROLE_LABELS } from "@/lib/labels";
 import { logout } from "@/server/actions/auth";
 import { useApp } from "./context";
 import { useAction } from "./form";
+import Link, { useAppPath, useTenantPath } from "./link";
 import { GlobalSearch } from "./search";
 import { Avatar, cx, IconButton } from "./ui";
 
@@ -46,8 +47,8 @@ const MORE: Item[] = [
 type Badges = { bandeja: number; tareas: number };
 
 export function Shell({ companyName, children }: { companyName: string; children: ReactNode }) {
-  const path = usePathname();
-  const { data: badges } = useSWR<Badges>("/api/avisos", fetcher, { refreshInterval: 15_000 });
+  const path = useAppPath();
+  const { data: badges } = useSWR<Badges>(useTenantPath()("/api/avisos"), fetcher, { refreshInterval: 15_000 });
   const [menu, setMenu] = useState(false);
   const isInbox = path.startsWith("/bandeja");
   const active = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
@@ -168,6 +169,17 @@ function Count({ n, of }: { n: number; of: "bandeja" | "tareas" }) {
 function UserMenu() {
   const { user } = useApp();
   const { run, pending } = useAction();
+  const to = useTenantPath();
+  if (user.isSupport) {
+    return (
+      <div className="mt-2 border-t border-white/12 pt-3 pl-3 text-xs text-rail-ink">
+        Estás dando soporte a esta empresa.
+        <NextLink href="/admin" className="mt-1 block py-1 text-sm font-medium text-white underline underline-offset-2">
+          Volver al panel
+        </NextLink>
+      </div>
+    );
+  }
   return (
     <div className="mt-2 flex items-center gap-2 border-t border-white/12 pt-3 pl-1">
       <Link href="/ajustes/perfil" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1 text-white">
@@ -182,7 +194,7 @@ function UserMenu() {
       <IconButton
         label="Cerrar sesión"
         disabled={pending}
-        onClick={() => run(logout, () => window.location.assign("/entrar"))}
+        onClick={() => run(logout, () => window.location.assign(to("/entrar")))}
         className="text-rail-ink hover:bg-rail-hover hover:text-white"
       >
         <LogOut size={17} />

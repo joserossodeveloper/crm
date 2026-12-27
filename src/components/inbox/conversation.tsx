@@ -1,6 +1,5 @@
 "use client";
 import { ArrowLeft, CircleCheck, FlaskConical, PanelRight, RotateCcw } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
@@ -9,6 +8,7 @@ import { formatPhone } from "@/lib/phone";
 import { markRead, resend, updateConversation } from "@/server/actions/inbox";
 import type { Thread, ThreadMessage } from "@/server/queries/inbox";
 import { useApp } from "../context";
+import Link, { useTenantPath } from "../link";
 import { Dialog, useAction } from "../form";
 import { Avatar, Button, cx, IconButton } from "../ui";
 import { Composer } from "./composer";
@@ -27,7 +27,7 @@ type Props = {
 export function Conversation({ id, data, onBack, onChange, onSimulate }: Props) {
   const { region, team, waConnected } = useApp();
   const { run, pending } = useAction();
-  const { data: thread, error, mutate } = useSWR<Thread>(`/api/bandeja/${id}`, fetcher, { refreshInterval: 4000, dedupingInterval: 300 });
+  const { data: thread, error, mutate } = useSWR<Thread>(useTenantPath()(`/api/bandeja/${id}`), fetcher, { refreshInterval: 4000, dedupingInterval: 300 });
   const [sending, setSending] = useState<ThreadMessage[]>([]);
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [panel, setPanel] = useState(false);

@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.plataforma.config.ts",
     "cambiar-clave": "node scripts/cambiar-clave.mjs"
   },
   "dependencies": {

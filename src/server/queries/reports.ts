@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, or, type SQL, sql } from "driz
 import { db } from "@/db";
 import { activities, companies, contacts, conversations, deals, messages, pipelineStages, users } from "@/db/schema";
 import { addDays, isoDay, startOfDay } from "@/lib/format";
+import { scoped } from "../tenants";
 
 const sum = (value: SQL) => sql<number>`coalesce(sum(${value}), 0)::float8`;
 const won = eq(pipelineStages.kind, "ganada");
@@ -67,7 +68,7 @@ async function wonByBucket(from: Date, unit: Unit, tz: string) {
 const CLOSE_RATE_DAYS = 90;
 const MONTHS_SHOWN = 6;
 
-export async function dashboard(tz: string, userId: string) {
+export const dashboard = scoped(async function dashboard(tz: string, userId: string) {
   const today = isoDay(new Date(), tz);
   const month = monthKey(today);
   const first = monthsBack(month, MONTHS_SHOWN - 1);
@@ -147,7 +148,7 @@ export async function dashboard(tz: string, userId: string) {
     waitingList,
     recent,
   };
-}
+});
 
 /* ------------------------------ Reportes ------------------------------ */
 
@@ -158,7 +159,7 @@ export const RANGES = {
 } as const satisfies Record<string, { label: string; days: number; unit: Unit }>;
 export type RangeKey = keyof typeof RANGES;
 
-export async function report(key: RangeKey, tz: string) {
+export const report = scoped(async function report(key: RangeKey, tz: string) {
   const { days, unit } = RANGES[key];
   const today = isoDay(new Date(), tz);
   const start = addDays(today, 1 - days);
@@ -248,7 +249,7 @@ export async function report(key: RangeKey, tz: string) {
     responseMinutes: response?.minutes ?? null,
     responseCount: response?.n ?? 0,
   };
-}
+});
 
 async function messagesByBucket(since: Date, unit: Unit, tz: string) {
   const bucket = bucketOf(sql`${messages.createdAt}`, unit, tz).as("bucket");

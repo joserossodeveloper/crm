@@ -1,15 +1,16 @@
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { db, schema } from "@/db";
+import { schema } from "@/db";
 import { decrypt } from "@/lib/crypto";
+import { TENANT_HEADER } from "@/lib/slug";
 import { sign } from "@/lib/whatsapp/signature";
-import { APP_SECRET, connectWhatsApp as seedConnection, fakeGraph, inbound, PHONE_ID, resetDb } from "./helpers";
+import { APP_SECRET, connectWhatsApp as seedConnection, db, fakeGraph, inbound, PHONE_ID, resetDb, TENANT } from "./helpers";
 
-const session = vi.hoisted(() => ({ user: null as { id: string; name: string; email: string; role: "admin" | "vendedor" } | null }));
+const session = vi.hoisted(() => ({ user: null as { id: string; name: string; email: string; role: "admin" | "vendedor"; isSupport: boolean } | null }));
 vi.mock("@/server/auth", () => ({ currentUser: async () => session.user, revokeSessions: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "crm.example.com" }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "crm.example.com", [TENANT_HEADER]: TENANT.slug }) }));
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
   after: (fn: () => Promise<void>) => void fn(),
@@ -20,19 +21,22 @@ const sales = await import("@/server/actions/sales");
 const adjust = await import("@/server/actions/settings");
 const inbox = await import("@/server/actions/inbox");
 const { report, dashboard } = await import("@/server/queries/reports");
-const webhook = await import("@/app/api/whatsapp/webhook/route");
+const webhook = await import("@/app/api/whatsapp/webhook/[id]/route");
 
 const { activities, companies, contacts, conversations, deals, messages, pipelineStages, quotes, settings, tags, tasks, users, webhookEvents } = schema;
 
 async function signIn(role: "admin" | "vendedor" = "admin") {
   const [user] = await db.insert(users).values({ name: "Laura Méndez", email: `${role}@example.com`, passwordHash: "x", role }).returning();
-  session.user = { id: user!.id, name: user!.name, email: user!.email, role };
+  session.user = { id: user!.id, name: user!.name, email: user!.email, role, isSupport: false };
   return user!;
 }
 const newContact = async (name: string, more: Partial<typeof contacts.$inferInsert> = {}) =>
   (await db.insert(contacts).values({ name, ...more }).returning())[0]!;
 const stageOf = async (kind: "abierta" | "ganada" | "perdida") =>
   (await db.select().from(pipelineStages).where(eq(pipelineStages.kind, kind)).orderBy(pipelineStages.position))[0]!;
+
+const hookUrl = `https://crm.example.com/api/whatsapp/webhook/${TENANT.id}`;
+const hookCtx = { params: Promise.resolve({ id: TENANT.id }) };
 
 let close: (() => Promise<unknown>) | undefined;
 beforeEach(async () => {
@@ -237,7 +241,7 @@ describe("conexión con WhatsApp", () => {
 
 describe("webhook", () => {
   const post = (body: string, signature: string) =>
-    webhook.POST(new NextRequest("https://crm.example.com/api/whatsapp/webhook", { method: "POST", body, headers: { "x-hub-signature-256": signature } }));
+    webhook.POST(new NextRequest(hookUrl, { method: "POST", body, headers: { "x-hub-signature-256": signature } }), hookCtx);
 
   it("rechaza avisos sin la firma de Meta y registra los válidos", async () => {
     await seedConnection();
@@ -253,7 +257,7 @@ describe("webhook", () => {
   it("responde al reto de verificación solo con el token correcto", async () => {
     await seedConnection();
     const get = (token: string) =>
-      webhook.GET(new NextRequest(`https://crm.example.com/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`));
+      webhook.GET(new NextRequest(`${hookUrl}?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`), hookCtx);
     expect(await (await get("verificar")).text()).toBe("42");
     expect((await get("otro")).status).toBe(403);
   });

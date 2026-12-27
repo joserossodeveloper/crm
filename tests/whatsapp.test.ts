@@ -1,11 +1,16 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { db, schema } from "@/db";
-import { sendMessage, retryMessage } from "@/server/whatsapp/send";
-import { afterReceive, processWebhook, simulateInbound } from "@/server/whatsapp/webhook";
-import { connectWhatsApp, fakeGraph, inbound, PHONE_ID, resetDb, status, wamid } from "./helpers";
+import { schema } from "@/db";
+import * as send from "@/server/whatsapp/send";
+import * as hook from "@/server/whatsapp/webhook";
+import { asTenant, connectWhatsApp, db, fakeGraph, inbound, PHONE_ID, resetDb, status, wamid } from "./helpers";
 
 const { contacts, conversations, deals, mediaFiles, messages, settings, users, waTemplates } = schema;
+const sendMessage = asTenant(send.sendMessage);
+const retryMessage = asTenant(send.retryMessage);
+const afterReceive = asTenant(hook.afterReceive);
+const processWebhook = asTenant(hook.processWebhook);
+const simulateInbound = asTenant(hook.simulateInbound);
 const one = async <T>(rows: Promise<T[]>) => (await rows)[0]!;
 const configure = (patch: Partial<typeof settings.$inferInsert>) =>
   db.update(settings).set(patch).where(eq(settings.id, 1));

@@ -1,6 +1,6 @@
 "use client";
 import { CalendarClock, Mail, MessageCircle, Phone, Trash2, Users } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useOptimistic, useState } from "react";
 import { dayLabel, formatTime } from "@/lib/format";
 import { deleteTask, toggleTask } from "@/server/actions/sales";

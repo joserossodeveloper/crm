@@ -298,10 +298,11 @@ async function handleTemplate(value: ChangeValue): Promise<string> {
 
 /* ---------------- Trabajo posterior: archivos y respuestas automáticas ---------------- */
 
-export async function afterReceive(received: Received[]) {
+export async function afterReceive(received: Received[], { reply = true } = {}) {
   for (const item of received) {
     if (item.mediaId) await fetchMedia(item.mediaId);
   }
+  if (!reply) return;
   // Varios mensajes seguidos del mismo cliente generan una sola respuesta automática.
   const byConversation = new Map<string, boolean>();
   for (const r of received) byConversation.set(r.conversationId, (byConversation.get(r.conversationId) ?? false) || r.isNew);

@@ -1,6 +1,6 @@
 "use client";
 import { FlaskConical, Search } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import useSWR from "swr";
@@ -11,6 +11,7 @@ import { simulate } from "@/server/actions/inbox";
 import type { InboxFilter, InboxItem } from "@/server/queries/inbox";
 import { useApp } from "../context";
 import { ActionForm, Dialog, FormActions, Input, Textarea } from "../form";
+import { useTenantPath } from "../link";
 import { useDebounced } from "../search";
 import { Avatar, Button, cx } from "../ui";
 import { Conversation } from "./conversation";
@@ -37,14 +38,16 @@ export function Inbox(props: InboxData) {
   const [text, setText] = useState("");
   const [simulating, setSimulating] = useState<{ name: string; phone: string } | null>(null);
   const query = useDebounced(text.trim());
-  const { data, error, mutate } = useSWR<InboxItem[]>(`/api/bandeja?filtro=${filter}&q=${encodeURIComponent(query)}`, fetcher, {
+  const to = useTenantPath();
+  const { data, error, mutate } = useSWR<InboxItem[]>(to(`/api/bandeja?filtro=${filter}&q=${encodeURIComponent(query)}`), fetcher, {
     refreshInterval: 5000,
     dedupingInterval: 300,
     keepPreviousData: true,
   });
-  const select = useCallback((id: string | null) => {
-    window.history.pushState(null, "", id ? `/bandeja?c=${id}` : "/bandeja");
-  }, []);
+  const select = useCallback(
+    (id: string | null) => window.history.pushState(null, "", to(id ? `/bandeja?c=${id}` : "/bandeja")),
+    [to],
+  );
   const refreshList = useCallback(() => void mutate(), [mutate]);
 
   return (

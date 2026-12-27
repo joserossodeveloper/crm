@@ -2,6 +2,7 @@
 import { X } from "lucide-react";
 import { useId, useState } from "react";
 import useSWR from "swr";
+import { useTenantPath } from "./link";
 import { fetcher } from "@/lib/fetcher";
 import type { SearchHit } from "@/server/queries/crm";
 import { useDebounced } from "./search";
@@ -40,8 +41,9 @@ export function EntityPicker({
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const query = useDebounced(chosen ? "" : text.trim());
+  const to = useTenantPath();
   const { data } = useSWR<Record<string, SearchHit[]>>(
-    open ? `/api/buscar?tipo=${type}&q=${encodeURIComponent(query)}` : null,
+    open ? to(`/api/buscar?tipo=${type}&q=${encodeURIComponent(query)}`) : null,
     fetcher,
     { keepPreviousData: true },
   );

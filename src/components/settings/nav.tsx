@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import Link, { useAppPath } from "../link";
 import { cx } from "../ui";
 
 const SECTIONS = [
@@ -17,7 +16,7 @@ const SECTIONS = [
 ];
 
 export function SettingsNav({ admin }: { admin: boolean }) {
-  const path = usePathname();
+  const path = useAppPath();
   const ref = useRef<HTMLElement>(null);
   // En el celular la lista es horizontal: deja a la vista la sección actual.
   useEffect(() => {

@@ -6,6 +6,7 @@ import { ACCEPTED_MIMES, checkMedia } from "@/lib/whatsapp/rules";
 import { addNote, sendText } from "@/server/actions/inbox";
 import type { Thread, ThreadMessage } from "@/server/queries/inbox";
 import { useApp } from "../context";
+import { useTenantPath } from "../link";
 import { useToast } from "../toast";
 import { Button, cx, IconButton } from "../ui";
 import type { InboxData } from "./inbox";
@@ -24,6 +25,7 @@ type Props = {
 export function Composer({ thread, data, replyTo, onCancelReply, onOptimistic, onSettled }: Props) {
   const { user } = useApp();
   const toast = useToast();
+  const to = useTenantPath();
   const [text, setText] = useState("");
   const [note, setNote] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -122,7 +124,7 @@ export function Composer({ thread, data, replyTo, onCancelReply, onOptimistic, o
       const form = new FormData();
       form.set("file", attached);
       form.set("caption", body);
-      const res = await fetch(`/api/bandeja/${thread.id}/archivo`, { method: "POST", body: form });
+      const res = await fetch(to(`/api/bandeja/${thread.id}/archivo`), { method: "POST", body: form });
       return res.ok ? null : (((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "No se pudo enviar el archivo.");
     }
     const r = await sendText({ conversationId: thread.id, body, replyToId });

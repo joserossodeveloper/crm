@@ -13,7 +13,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { AlarmClock, Plus } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { startTransition, useEffect, useId, useOptimistic, useRef, useState } from "react";
 import type { Stage } from "@/db/schema";
 import { formatDay, isoDay, money } from "@/lib/format";

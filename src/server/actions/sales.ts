@@ -2,7 +2,7 @@
 import { and, eq, min, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db, type Db } from "@/db";
+import { activeTenant, db, type Db } from "@/db";
 import {
   activities,
   contacts,
@@ -22,6 +22,7 @@ import { addDays, fromLocalInput, isoDay } from "@/lib/format";
 import { quoteTotals } from "@/lib/quotes";
 import { action, UserError } from "../action";
 import { loadSettings } from "../settings";
+import { scoped } from "../tenants";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -378,7 +379,8 @@ export const deleteQuote = action(
 );
 
 /** Respuesta del cliente desde el enlace público. No requiere sesión: la autoriza el enlace secreto. */
-export async function respondQuote(token: string, accept: boolean): Promise<{ ok: boolean; error?: string }> {
+export const respondQuote = scoped(async (token: string, accept: boolean): Promise<{ ok: boolean; error?: string }> => {
+  if (activeTenant()?.status !== "activa") return { ok: false, error: "Esta cotización ya no se puede responder." };
   if (typeof token !== "string" || token.length < 20 || typeof accept !== "boolean") return { ok: false };
   const { timezone } = await loadSettings();
   const today = isoDay(new Date(), timezone);
@@ -407,4 +409,4 @@ export async function respondQuote(token: string, accept: boolean): Promise<{ ok
   }
   refresh();
   return { ok: true };
-}
+});

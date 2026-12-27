@@ -1,6 +1,6 @@
 "use client";
 import { ExternalLink, FileText, Plus } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import { CONTACT_STAGES, type Stage } from "@/db/schema";
 import { dayLabel, money } from "@/lib/format";

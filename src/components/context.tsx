@@ -2,7 +2,7 @@
 import { createContext, useContext } from "react";
 
 export type AppInfo = {
-  user: { id: string; name: string; role: "admin" | "vendedor" };
+  user: { id: string; name: string; role: "admin" | "vendedor"; isSupport: boolean };
   region: { currency: string; country: string; timezone: string };
   team: { id: string; name: string }[];
   waConnected: boolean;

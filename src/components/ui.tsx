@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ComponentProps, ReactNode } from "react";
 import { initials } from "@/lib/format";
 import type { TagColor } from "@/lib/labels";
@@ -13,7 +13,7 @@ const VARIANTS = {
 } as const;
 type Look = { variant?: keyof typeof VARIANTS; size?: "sm" | "md" };
 
-const buttonClass = ({ variant = "secondary", size = "md" }: Look, className?: string) =>
+export const buttonClass = ({ variant = "secondary", size = "md" }: Look, className?: string) =>
   cx(
     "inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55",
     size === "sm" ? "min-h-8 px-2.5 text-[13px]" : "min-h-[38px] px-3.5",

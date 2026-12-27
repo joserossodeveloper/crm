@@ -3,15 +3,16 @@ import { eq } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { pipelineStages, settings, type Settings } from "@/db/schema";
+import { scoped } from "./tenants";
 
 /** Lee la configuración de la empresa; crea la fila por defecto la primera vez. */
-export async function loadSettings(): Promise<Settings> {
+export const loadSettings = scoped(async function loadSettings(): Promise<Settings> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
   if (row) return row;
   await db.insert(settings).values({ id: 1 }).onConflictDoNothing();
   const [created] = await db.select().from(settings).where(eq(settings.id, 1));
   return created!;
-}
+});
 
 /** Versión memorizada por petición, para componentes de servidor. */
 export const getSettings = cache(loadSettings);

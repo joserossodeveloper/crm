@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { fetcher } from "@/lib/fetcher";
 import type { SearchHit } from "@/server/queries/crm";
 import { cx } from "./ui";
+import { useTenantPath } from "./link";
 
 export function useDebounced<T>(value: T, ms = 200): T {
   const [settled, setSettled] = useState(value);
@@ -25,6 +26,7 @@ const GROUPS = [
 
 export function GlobalSearch() {
   const router = useRouter();
+  const to = useTenantPath();
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -32,7 +34,7 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const query = useDebounced(text.trim());
-  const { data } = useSWR<Results>(open && query.length > 1 ? `/api/buscar?q=${encodeURIComponent(query)}` : null, fetcher, {
+  const { data } = useSWR<Results>(open && query.length > 1 ? to(`/api/buscar?q=${encodeURIComponent(query)}`) : null, fetcher, {
     keepPreviousData: true,
   });
   const hits = data ? GROUPS.flatMap(([key]) => data[key].map((hit) => ({ ...hit, href: `/${key}/${hit.id}` }))) : [];
@@ -59,7 +61,7 @@ export function GlobalSearch() {
     setOpen(false);
     setText("");
     input.current?.blur();
-    router.push(href);
+    router.push(to(href));
   };
 
   let position = -1;

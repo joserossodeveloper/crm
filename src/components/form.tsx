@@ -14,6 +14,7 @@ import {
   useTransition,
 } from "react";
 import type { ActionResult } from "@/server/action";
+import { useTenantPath } from "./link";
 import { useToast } from "./toast";
 import { Button, cx, IconButton } from "./ui";
 
@@ -29,6 +30,7 @@ export function useAction() {
   const [pending, start] = useTransition();
   const toast = useToast();
   const router = useRouter();
+  const to = useTenantPath();
   const run = useCallback(
     <T,>(call: () => Promise<ActionResult<T>>, onResult?: (result: ActionResult<T>) => void, showError = true) =>
       start(async () => {
@@ -42,9 +44,9 @@ export function useAction() {
           if (showError) toast(result.error, "error");
         } else if (result.message) toast(result.message);
         onResult?.(result);
-        if (result.ok && result.redirectTo) router.push(result.redirectTo);
+        if (result.ok && result.redirectTo) router.push(to(result.redirectTo));
       }),
-    [toast, router],
+    [toast, router, to],
   );
   return { run, pending };
 }

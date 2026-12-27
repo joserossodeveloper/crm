@@ -151,9 +151,6 @@ export const connectWhatsApp = action(
 export const disconnectWhatsApp = action(
   z.object({}),
   async () => {
-    if (readConfig(await loadSettings()).fromEnv) {
-      throw new UserError("Las credenciales están en variables de entorno del servidor. Quítalas ahí para desconectar.");
-    }
     await update({ waAccessTokenEnc: null, waPhoneNumberId: null, waDisplayPhone: null, waVerifiedName: null, waConnectedAt: null });
     refresh();
     return { message: "WhatsApp desconectado. Tus conversaciones siguen guardadas." };
@@ -450,6 +447,8 @@ export const saveUser = action(
       refresh();
       return { message: `${v.name} ya puede entrar con su correo y la contraseña que escribiste.` };
     }
+    const [target] = await db.select({ isSupport: users.isSupport }).from(users).where(eq(users.id, id));
+    if (!target || target.isSupport) throw new UserError("Ese usuario no se puede editar.");
     if (id === me.id && (!v.active || v.role !== "admin")) {
       throw new UserError("No puedes quitarte a ti mismo el acceso de administrador.");
     }

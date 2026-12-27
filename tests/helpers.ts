@@ -1,7 +1,10 @@
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { db, migrateDb, schema } from "@/db";
+import { platformDb, runInTenant, schema, tenantDb } from "@/db";
+import { migrateAll, migrateTenant } from "@/db/migrate";
+import { type Tenant, tenants, tenantSlugs } from "@/db/platform";
 import { encrypt } from "@/lib/crypto";
 import type { InboundMessage, StatusUpdate, WebhookPayload } from "@/lib/whatsapp/payload";
 import { ensureStages, loadSettings } from "@/server/settings";
@@ -9,8 +12,25 @@ import { ensureStages, loadSettings } from "@/server/settings";
 export const PHONE_ID = "106540352242922";
 export const APP_SECRET = "clave-de-app-de-prueba";
 
+/** Empresa propia de cada archivo de pruebas: pueden correr a la vez sobre la misma base. */
+export const TENANT: Tenant = { id: randomUUID(), slug: `prueba-${randomUUID().slice(0, 8)}`, name: "Empresa de prueba", status: "activa" };
+export const db = tenantDb(TENANT.id);
+
+/** Ejecuta una función interna como si la llamara la empresa de prueba. */
+export const asTenant =
+  <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+  (...args: A): Promise<R> =>
+    runInTenant(TENANT, () => fn(...args));
+
+export async function addTenant(tenant: Tenant) {
+  await migrateTenant(tenant.id);
+  await platformDb.insert(tenants).values(tenant).onConflictDoNothing();
+  await platformDb.insert(tenantSlugs).values({ slug: tenant.slug, tenantId: tenant.id }).onConflictDoNothing();
+}
+
+let ready: Promise<void> | undefined;
 export async function resetDb() {
-  await migrateDb();
+  await (ready ??= migrateAll().then(() => addTenant(TENANT)));
   for (const table of [
     schema.webhookEvents,
     schema.messages,
@@ -29,8 +49,10 @@ export async function resetDb() {
   ]) {
     await db.delete(table);
   }
-  await loadSettings();
-  await ensureStages();
+  await runInTenant(TENANT, async () => {
+    await loadSettings();
+    await ensureStages();
+  });
 }
 
 export async function connectWhatsApp() {

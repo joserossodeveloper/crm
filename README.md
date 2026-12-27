@@ -2,10 +2,13 @@
 
 CRM de ventas en español con bandeja de WhatsApp integrada mediante la **API oficial de WhatsApp Business (Cloud API de Meta)**.
 
+Una sola instalación atiende a **varias empresas**. Cada una entra en su propia dirección (`crm.tudominio.com/su-empresa`), con sus datos, su equipo y su número de WhatsApp por separado.
+
 - [Qué incluye](#qué-incluye)
 - [Probarlo en tu computadora](#1-probarlo-en-tu-computadora)
 - [Publicarlo en internet](#2-publicarlo-en-internet)
-- [Conectar WhatsApp Business](#3-conectar-whatsapp-business)
+- [Dar de alta a las empresas](#3-dar-de-alta-a-las-empresas)
+- [Conectar WhatsApp Business](#4-conectar-whatsapp-business)
 - [Seguridad y respaldos](#seguridad-y-respaldos)
 - [Problemas frecuentes](#problemas-frecuentes)
 - [Para desarrolladores](#para-desarrolladores)
@@ -22,6 +25,7 @@ CRM de ventas en español con bandeja de WhatsApp integrada mediante la **API of
 | **Cotizaciones y productos** | Cotizaciones con impuestos y descuentos. El cliente las abre y las acepta desde su celular. |
 | **Reportes** | Ventas, tasa de cierre, motivos de pérdida, resultados por vendedor y tiempo de respuesta. |
 | **Ajustes** | WhatsApp, plantillas, mensajes automáticos, horario, etapas, etiquetas y equipo (administradores y vendedores). |
+| **Panel de la plataforma** (`/admin`) | Solo para quien ofrece el servicio: crear, editar, suspender y reactivar empresas, y entrar a dar soporte. |
 
 Mientras no conectes WhatsApp, la bandeja funciona en **modo de simulación**: puedes practicar sin que ningún mensaje le llegue a nadie.
 
@@ -36,7 +40,7 @@ npm install
 npm run dev
 ```
 
-Abre <http://localhost:3000>. La primera pantalla te pide el nombre de tu empresa y crea tu usuario administrador. Puedes empezar con datos de ejemplo y borrarlos después en **Ajustes › Empresa**.
+Abre <http://localhost:3000>. La primera pantalla crea tu cuenta de administrador de la plataforma y te lleva al panel. Desde ahí creas una empresa, si quieres con datos de ejemplo, y presionas **Entrar**.
 
 No hace falta instalar una base de datos: en local se guarda todo en la carpeta `.data/`.
 
@@ -44,45 +48,102 @@ No hace falta instalar una base de datos: en local se guarda todo en la carpeta 
 
 WhatsApp solo puede entregar mensajes a una dirección pública con `https`, así que este paso va antes de conectarlo.
 
-> **Crea tu usuario en cuanto publiques el CRM.** Quien abra primero la dirección verá la pantalla inicial y podrá crear la cuenta de administrador.
+> **Crea tu cuenta en cuanto publiques el CRM.** Quien abra primero la dirección verá la pantalla inicial y podrá quedarse con el panel.
 
-### Opción A: Render (la más sencilla)
+### Opción A: tu servidor con Docker y nginx
 
-1. Crea una cuenta en [render.com](https://render.com) y conéctala con tu GitHub.
-2. Elige **New › Blueprint** y selecciona este repositorio. El archivo `render.yaml` crea el CRM, la base de datos y la clave de cifrado.
-3. Cuando termine, abre la dirección `https://….onrender.com` y crea tu usuario.
+Necesitas Docker con Compose, nginx y un subdominio. Funciona junto a otros sitios del mismo servidor sin tocarlos.
 
-El archivo usa los planes gratuitos para que puedas probar. **No sirven para trabajar con clientes reales**: la base de datos gratuita vence a los 30 días y después se borra, y el servicio se duerme tras 15 minutos sin visitas. Pasa los dos a un plan de pago desde el panel de Render antes de empezar en serio, y cambia también las dos líneas `plan: free` de `render.yaml` por el plan elegido, para que no se reviertan. Condiciones vigentes: [render.com/docs/free](https://render.com/docs/free).
+**1. Apunta el subdominio.** En el panel de tu dominio crea un registro `A` con nombre `crm` y la IP de tu servidor.
 
-### Opción B: tu propio servidor con Docker
-
-Crea un archivo `.env` junto a `docker-compose.yml`:
+**2. Descarga el CRM.**
 
 ```bash
-APP_SECRET=        # genérala con: openssl rand -hex 32
-POSTGRES_PASSWORD= # genérala con: openssl rand -hex 16
-APP_URL=https://crm.tuempresa.com
+git clone https://github.com/joserossodeveloper/crm.git
+cd crm
 ```
+
+**3. Crea el archivo `.env`** con las claves ya generadas. Cambia la dirección del final por la tuya:
+
+```bash
+cat > .env <<FIN
+APP_SECRET=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+APP_URL=https://crm.tudominio.com
+FIN
+chmod 600 .env
+```
+
+Guarda una copia de `APP_SECRET` fuera del servidor: sin ella no se pueden leer los tokens de WhatsApp guardados. No cambies `POSTGRES_PASSWORD` después del primer arranque.
+
+**4. Arranca el CRM.** Queda en el puerto 3000, visible solo dentro del servidor. Si ya lo usas para otra cosa, agrega al `.env`, por ejemplo, `CRM_PORT=3005`.
 
 ```bash
 docker compose up -d --build
+curl http://127.0.0.1:3000/api/salud   # debe responder {"ok":true}
 ```
 
-El CRM queda en el puerto 3000 de ese equipo, sin salida directa a internet. Pon delante un proxy con https que envíe la cabecera `X-Forwarded-Proto`; con [Caddy](https://caddyserver.com) basta esto:
+**5. Conecta nginx.** Cambia la dirección dentro de [`deploy/nginx.conf`](deploy/nginx.conf), y el puerto si usaste otro. Después:
 
+```bash
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/crm
+sudo ln -s /etc/nginx/sites-available/crm /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d crm.tudominio.com
 ```
-crm.tuempresa.com {
-    reverse_proxy 127.0.0.1:3000
-}
+
+**6. Abre `https://crm.tudominio.com`** y crea tu cuenta.
+
+*Si nginx también corre en Docker*, `127.0.0.1` es el propio contenedor de nginx y no llega al CRM. Conecta los dos contenedores a la misma red:
+
+```bash
+docker network connect crm_default NOMBRE_DEL_CONTENEDOR_DE_NGINX
 ```
+
+En la configuración, cambia la línea `proxy_pass` por estas tres, que vuelven a buscar al CRM cuando lo actualizas:
+
+```nginx
+resolver 127.0.0.11 valid=10s;
+set $crm http://crm:3000;
+proxy_pass $crm;
+```
+
+Declara también `crm_default` como red externa en el `docker-compose.yml` de nginx, para no perder la conexión si vuelves a crear ese contenedor. El certificado se activa con el método que ya uses en ese nginx.
+
+**Actualizar a una versión nueva:** haz un [respaldo](#seguridad-y-respaldos) y ejecuta `git pull && docker compose up -d --build`. Las tablas de todas las empresas se actualizan solas al arrancar.
+
+### Opción B: Render
+
+1. Crea una cuenta en [render.com](https://render.com) y conéctala con tu GitHub.
+2. Elige **New › Blueprint** y selecciona este repositorio. El archivo `render.yaml` crea el CRM, la base de datos y la clave de cifrado.
+3. Cuando termine, abre la dirección `https://….onrender.com` y crea tu cuenta.
+
+El archivo usa los planes gratuitos para que puedas probar. **No sirven para trabajar con clientes reales**: la base de datos gratuita vence a los 30 días y después se borra, y el servicio se duerme tras 15 minutos sin visitas. Pasa los dos a un plan de pago desde el panel de Render antes de empezar en serio, y cambia también las dos líneas `plan: free` de `render.yaml` por el plan elegido, para que no se reviertan. Condiciones vigentes: [render.com/docs/free](https://render.com/docs/free).
 
 ### Opción C: cualquier alojamiento con Node.js
 
-Necesita PostgreSQL y estas variables: `DATABASE_URL`, `APP_SECRET` y `APP_URL`. Luego `npm ci`, `npm run build` y `npm start`. Las tablas se crean y actualizan solas al arrancar.
+Necesita PostgreSQL y estas variables: `DATABASE_URL`, `APP_SECRET` y `APP_URL`. Luego `npm ci`, `npm run build` y `npm start`. Las tablas se crean y actualizan solas al arrancar. Pon delante un proxy con https como el de la opción A.
 
-## 3. Conectar WhatsApp Business
+## 3. Dar de alta a las empresas
 
-Entra al CRM como administrador y abre **Ajustes › WhatsApp**. Ahí están los campos por llenar y los valores para copiar. Meta cambia los nombres de sus menús con frecuencia; pueden variar un poco.
+Todo se hace en `https://crm.tudominio.com/admin`, sin tocar el servidor ni nginx.
+
+1. Presiona **Nueva empresa** y escribe su nombre, su país, la dirección que tendrá y los datos de su administrador.
+2. Envíale a esa persona su dirección, `crm.tudominio.com/su-empresa`, su correo y la contraseña inicial. Desde **Ajustes › Equipo** agrega a sus vendedores.
+3. Conecta su WhatsApp con los pasos de la siguiente sección. Puede hacerlo su administrador, o tú con el botón **Entrar**.
+
+Conviene saber:
+
+- **Entrar a dar soporte.** Tu acceso dura 8 horas y la empresa lo ve en **Ajustes › Equipo** como *Soporte*.
+- **Suspender.** Su equipo deja de poder entrar y sus enlaces de cotizaciones dejan de abrir. No se borra nada: los mensajes de WhatsApp se siguen guardando, sin respuestas automáticas, y todo vuelve al reactivarla.
+- **Cambiar la dirección.** La anterior sigue funcionando y el webhook de Meta no cambia.
+- **Una persona en varias empresas.** En `crm.tudominio.com/entrar` elige a cuál ir. Cada empresa guarda su propia contraseña.
+
+## 4. Conectar WhatsApp Business
+
+Cada empresa tiene su propia conexión: repite estos pasos en cada una, con una app de Meta para cada empresa. La dirección del webhook también es distinta en cada una.
+
+Entra a la empresa como administrador y abre **Ajustes › WhatsApp**. Ahí están los campos por llenar y los valores para copiar. Meta cambia los nombres de sus menús con frecuencia; pueden variar un poco.
 
 ### Antes de empezar
 
@@ -111,26 +172,31 @@ Si agregaste tu propio número y Meta responde que no está registrado, usa **Re
 ## Seguridad y respaldos
 
 - **Este repositorio es público.** No subas el archivo `.env`, tokens ni listas de clientes. `.env` y `.data/` ya están excluidos en `.gitignore`.
+- **Los datos de cada empresa están en un esquema propio de PostgreSQL** (`emp_…`), con sus propios usuarios y sesiones. Cada consulta trabaja con una sola empresa, y si no hay ninguna definida, falla.
 - Los tokens de WhatsApp se guardan cifrados con `APP_SECRET`. Si pierdes o cambias esa clave, tendrás que volver a pegarlos.
 - El CRM rechaza cualquier aviso que no venga firmado por Meta.
-- Haz respaldos de la base de datos. Con Docker: `docker compose exec db pg_dump -U crm crm > respaldo.sql`. En Render, revisa qué copias incluye tu plan.
+- Haz respaldos de la base de datos y guárdalos fuera del servidor. Con Docker: `docker compose exec -T db pg_dump -U crm crm > respaldo.sql`. Incluye a todas las empresas. En Render, revisa qué copias incluye tu plan.
 - Los archivos que llegan por WhatsApp se guardan dentro de la base de datos, así que un solo respaldo lo incluye todo.
 
 ## Problemas frecuentes
 
 | Qué pasa | Qué revisar |
 | --- | --- |
-| Meta no acepta la URL del webhook | Debe ser pública y con `https`. Comprueba que `https://tu-direccion/api/salud` responda `{"ok":true}`. |
+| nginx responde `502 Bad Gateway` | El CRM no está encendido o el puerto no coincide. Revisa `docker compose ps` y `docker compose logs crm`. |
+| Al subir un archivo sale el error 413 | Falta `client_max_body_size 20m;` en la configuración de nginx. |
+| Meta no acepta la URL del webhook | Debe ser pública y con `https`. Comprueba que `https://crm.tudominio.com/api/salud` responda `{"ok":true}`. |
 | Conecté, pero no llegan mensajes | Que `messages` esté suscrito, que la app esté publicada en Meta y que la clave secreta sea la correcta. |
 | Un mensaje aparece en rojo | Debajo sale el motivo que dio Meta y el botón **Reintentar**. |
-| La dirección de las cotizaciones no es la mía | Define `APP_URL` con tu dominio. |
-| Nadie puede entrar como administrador | Asigna otra contraseña desde el servidor: `npm run cambiar-clave -- correo@empresa.com nueva-clave`. Con Docker: `docker compose exec crm node scripts/cambiar-clave.mjs correo@empresa.com nueva-clave`. En local, detén antes el CRM. |
+| Los enlaces de cotizaciones no usan mi dominio | Define `APP_URL` con tu dominio y reinicia. |
+| Olvidé la contraseña del panel | Asigna otra desde el servidor: `docker compose exec crm node scripts/cambiar-clave.mjs correo nueva-clave`. |
+| En una empresa nadie puede entrar | Lo mismo, con su dirección al final: `… cambiar-clave.mjs correo nueva-clave su-empresa`. Sin Docker: `npm run cambiar-clave -- correo nueva-clave su-empresa`; en local, detén antes el CRM. |
 
 ## Límites actuales
 
 - No hay envíos masivos ni campañas.
 - Las plantillas con imagen, video o documento en el encabezado no se pueden enviar desde el CRM.
 - No hay llamadas ni grupos de WhatsApp.
+- El panel no cobra suscripciones ni borra empresas; solo las suspende.
 
 ## Para desarrolladores
 
@@ -140,18 +206,23 @@ Next.js 16 (App Router), React 19, TypeScript, Tailwind 4, Drizzle ORM y Postgre
 npm test            # pruebas automáticas
 npm run lint        # estilo
 npm run typecheck   # tipos
-npm run db:generate # crea una migración tras editar src/db/schema.ts
+npm run db:generate # crea una migración tras editar las tablas
 ```
 
-Las pruebas usan una base en memoria. Para correrlas en PostgreSQL usa una base **vacía**, porque borran sus datos: `DATABASE_URL=postgres://… npx vitest run --no-file-parallelism`.
+Las pruebas usan una base en memoria. Para correrlas en PostgreSQL usa una base **vacía**, porque dejan en ella empresas de prueba: `DATABASE_URL=postgres://… npx vitest run`.
 
 | Carpeta | Contenido |
 | --- | --- |
 | `src/lib/whatsapp/` | Cliente de la Graph API, firma, errores y plantillas |
 | `src/server/whatsapp/` | Procesamiento de avisos, envío y automatizaciones |
-| `src/app/api/whatsapp/webhook/` | Dirección que recibe los avisos de Meta |
+| `src/app/api/whatsapp/webhook/[id]/` | Dirección que recibe los avisos de Meta de cada empresa |
 | `src/server/actions/` y `queries/` | Escritura y lectura de datos |
-| `src/db/schema.ts` y `drizzle/` | Tablas y migraciones |
-| `src/app/(crm)/` | Pantallas |
+| `src/server/provision.ts` | Alta, suspensión y acceso de soporte a empresas |
+| `src/db/schema.ts` y `drizzle/empresa/` | Tablas de cada empresa y sus migraciones |
+| `src/db/platform.ts` y `drizzle/plataforma/` | Tablas comunes: empresas, direcciones y administradores |
+| `src/app/[empresa]/` | Pantallas del CRM |
+| `src/app/admin/` | Panel de la plataforma |
+
+**Cómo se separan las empresas.** `db` solo funciona dentro de una empresa. Las acciones (`action()`), las consultas (`scoped()`) y las rutas (`tenantRoute()`) la toman de la dirección; fuera de ellas se usa `runInTenant()`. Lo común a todas se consulta con `platformDb`. Los enlaces se escriben sin la empresa (`/contactos`) con el `Link` de `src/components/link.tsx`, que la añade.
 
 Las variables disponibles están en [.env.example](.env.example). La versión de la Graph API se cambia con `WHATSAPP_API_VERSION`.

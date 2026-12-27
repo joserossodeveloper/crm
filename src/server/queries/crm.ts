@@ -19,15 +19,23 @@ import {
 } from "@/db/schema";
 import { formatPhone } from "@/lib/phone";
 import { matches, phoneMatches } from "../sql";
+import { scoped } from "../tenants";
 
 export const PAGE_SIZE = 50;
 const isUuid = (v: string | undefined): v is string => !!v && /^[0-9a-f-]{36}$/i.test(v);
 
-export const getTeam = cache(() =>
-  db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name)),
+/** Personas a las que se les puede asignar trabajo. */
+export const getTeam = cache(
+  scoped(async () =>
+    db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(and(eq(users.active, true), eq(users.isSupport, false)))
+      .orderBy(asc(users.name)),
+  ),
 );
-export const getTags = cache(() => db.select().from(tags).orderBy(asc(tags.name)));
-export const getStages = cache(() => db.select().from(pipelineStages).orderBy(asc(pipelineStages.position)));
+export const getTags = cache(scoped(async () => db.select().from(tags).orderBy(asc(tags.name))));
+export const getStages = cache(scoped(async () => db.select().from(pipelineStages).orderBy(asc(pipelineStages.position))));
 
 /* ------------------------------ Contactos ------------------------------ */
 
@@ -64,7 +72,7 @@ function contactConditions(f: ContactFilters): SQL | undefined {
 
 const lastContact = sql<Date | null>`greatest(${conversations.lastMessageAt}, ${contacts.createdAt})`;
 
-export async function listContacts(f: ContactFilters, page: number) {
+export const listContacts = scoped(async function listContacts(f: ContactFilters, page: number) {
   const where = contactConditions(f);
   const order = f.orden === "nombre" ? asc(contacts.name) : f.orden === "nuevos" ? desc(contacts.createdAt) : desc(lastContact);
   const [rows, [total]] = await Promise.all([
@@ -104,9 +112,9 @@ export async function listContacts(f: ContactFilters, page: number) {
     total: total!.n,
     rows: rows.map((r) => ({ ...r, tags: tagRows.filter((t) => t.contactId === r.id) })),
   };
-}
+});
 
-export async function exportContacts(f: ContactFilters) {
+export const exportContacts = scoped(async function exportContacts(f: ContactFilters) {
   return db
     .select({
       name: contacts.name,
@@ -129,9 +137,9 @@ export async function exportContacts(f: ContactFilters) {
     .leftJoin(users, eq(users.id, contacts.ownerId))
     .where(contactConditions(f))
     .orderBy(asc(contacts.name));
-}
+});
 
-export async function getContact(id: string) {
+export const getContact = scoped(async function getContact(id: string) {
   if (!isUuid(id)) return null;
   const row = await db.query.contacts.findFirst({
     where: eq(contacts.id, id),
@@ -150,9 +158,9 @@ export async function getContact(id: string) {
     historyOf(eq(activities.contactId, id)),
   ]);
   return { ...row, tags: row.tags.map((t) => t.tag), deals: dealRows, tasks: taskRows, quotes: quoteRows, history };
-}
+});
 
-export const historyOf = (where: SQL) =>
+export const historyOf = scoped(async (where: SQL) =>
   db
     .select({
       id: activities.id,
@@ -166,11 +174,11 @@ export const historyOf = (where: SQL) =>
     .leftJoin(users, eq(users.id, activities.userId))
     .where(where)
     .orderBy(desc(activities.createdAt))
-    .limit(200);
+    .limit(200));
 
 /* ------------------------------ Empresas ------------------------------ */
 
-export async function listCompanies(q: string | undefined, page: number) {
+export const listCompanies = scoped(async function listCompanies(q: string | undefined, page: number) {
   const where = q?.trim() ? matches([companies.name, companies.city, companies.industry, companies.taxId], q) : undefined;
   const [rows, [total]] = await Promise.all([
     db
@@ -193,9 +201,9 @@ export async function listCompanies(q: string | undefined, page: number) {
     db.select({ n: count() }).from(companies).where(where),
   ]);
   return { rows, total: total!.n };
-}
+});
 
-export async function getCompany(id: string) {
+export const getCompany = scoped(async function getCompany(id: string) {
   if (!isUuid(id)) return null;
   const row = await db.query.companies.findFirst({
     where: eq(companies.id, id),
@@ -209,7 +217,7 @@ export async function getCompany(id: string) {
     historyOf(eq(activities.companyId, id)),
   ]);
   return { ...row, contacts: people, deals: dealRows, quotes: quoteRows, history };
-}
+});
 
 /* ------------------------------ Negocios ------------------------------ */
 
@@ -232,7 +240,7 @@ const dealsOf = (where: SQL) =>
 const BOARD_CLOSED_DAYS = 30;
 
 /** Tablero: todos los negocios abiertos y los cerrados en los últimos 30 días. */
-export async function boardDeals(f: { q?: string; responsable?: string }) {
+export const boardDeals = scoped(async function boardDeals(f: { q?: string; responsable?: string }) {
   const recent = new Date(Date.now() - BOARD_CLOSED_DAYS * 86_400_000);
   const q = f.q?.trim();
   return db
@@ -266,10 +274,10 @@ export async function boardDeals(f: { q?: string; responsable?: string }) {
       ),
     )
     .orderBy(asc(deals.position), desc(deals.createdAt));
-}
+});
 export type BoardDeal = Awaited<ReturnType<typeof boardDeals>>[number];
 
-export async function getDeal(id: string) {
+export const getDeal = scoped(async function getDeal(id: string) {
   if (!isUuid(id)) return null;
   const row = await db.query.deals.findFirst({
     where: eq(deals.id, id),
@@ -282,7 +290,7 @@ export async function getDeal(id: string) {
     historyOf(eq(activities.dealId, id)),
   ]);
   return { ...row, tasks: taskRows, quotes: quoteRows, history };
-}
+});
 
 /* ------------------------------ Tareas ------------------------------ */
 
@@ -315,26 +323,26 @@ export type TaskRow = Awaited<ReturnType<typeof tasksOf>>[number];
 const mine = (userId: string | null) =>
   userId ? or(eq(tasks.assigneeId, userId), isNull(tasks.assigneeId)) : undefined;
 
-export const pendingTasks = (userId: string | null) => tasksOf(and(isNull(tasks.completedAt), mine(userId))!);
-export const doneTasks = (userId: string | null) =>
+export const pendingTasks = scoped(async (userId: string | null) => tasksOf(and(isNull(tasks.completedAt), mine(userId))!));
+export const doneTasks = scoped(async (userId: string | null) =>
   db
     .select({ id: tasks.id })
     .from(tasks)
     .where(and(isNotNull(tasks.completedAt), mine(userId)))
     .orderBy(desc(tasks.completedAt))
     .limit(50)
-    .then((rows) => (rows.length ? tasksOf(inArray(tasks.id, rows.map((r) => r.id))) : []));
+    .then((rows) => (rows.length ? tasksOf(inArray(tasks.id, rows.map((r) => r.id))) : [])));
 
 /* ------------------------------ Productos y cotizaciones ------------------------------ */
 
-export const listProducts = (q?: string) =>
+export const listProducts = scoped(async (q?: string) =>
   db
     .select()
     .from(products)
     .where(q?.trim() ? matches([products.name, products.sku, products.description], q) : undefined)
-    .orderBy(desc(products.active), asc(products.name));
+    .orderBy(desc(products.active), asc(products.name)));
 
-export async function listQuotes(f: { q?: string; estado?: string }, today: string, page: number) {
+export const listQuotes = scoped(async function listQuotes(f: { q?: string; estado?: string }, today: string, page: number) {
   const q = f.q?.trim();
   const expired = sql`(${quotes.status} = 'enviada' and ${quotes.validUntil} < ${today}::date)`;
   const byStatus =
@@ -374,7 +382,7 @@ export async function listQuotes(f: { q?: string; estado?: string }, today: stri
       .where(where),
   ]);
   return { rows, total: total!.n };
-}
+});
 
 const quoteWith = {
   contact: true,
@@ -384,17 +392,17 @@ const quoteWith = {
   items: { orderBy: (item: { position: import("drizzle-orm").AnyColumn }) => asc(item.position) },
 } as const;
 
-export const getQuote = async (id: string) =>
-  isUuid(id) ? ((await db.query.quotes.findFirst({ where: eq(quotes.id, id), with: quoteWith })) ?? null) : null;
-export const getQuoteByToken = async (token: string) =>
-  (await db.query.quotes.findFirst({ where: eq(quotes.publicToken, token), with: quoteWith })) ?? null;
+export const getQuote = scoped(async (id: string) =>
+  isUuid(id) ? ((await db.query.quotes.findFirst({ where: eq(quotes.id, id), with: quoteWith })) ?? null) : null);
+export const getQuoteByToken = scoped(async (token: string) =>
+  (await db.query.quotes.findFirst({ where: eq(quotes.publicToken, token), with: quoteWith })) ?? null);
 export type FullQuote = NonNullable<Awaited<ReturnType<typeof getQuote>>>;
 
 /* ------------------------------ Buscador ------------------------------ */
 
 export type SearchHit = { id: string; label: string; detail: string };
 
-export async function searchAll(q: string, only?: "contactos" | "empresas" | "negocios") {
+export const searchAll = scoped(async function searchAll(q: string, only?: "contactos" | "empresas" | "negocios") {
   const limit = only ? 12 : 6;
   const wants = (kind: string) => !only || only === kind;
   const [people, orgs, sales] = await Promise.all([
@@ -431,11 +439,11 @@ export async function searchAll(q: string, only?: "contactos" | "empresas" | "ne
     empresas: orgs.map((r): SearchHit => ({ id: r.id, label: r.label, detail: r.city ?? "" })),
     negocios: sales.map((r): SearchHit => ({ id: r.id, label: r.label, detail: [r.stage, r.contact].filter(Boolean).join(" · ") })),
   };
-}
+});
 
 /* ------------------------------ Avisos del menú ------------------------------ */
 
-export async function getBadges(userId: string) {
+export const getBadges = scoped(async function getBadges(userId: string) {
   const [[unread], [overdue]] = await Promise.all([
     db
       .select({ n: count() })
@@ -452,4 +460,4 @@ export async function getBadges(userId: string) {
       .where(and(isNull(tasks.completedAt), lt(tasks.dueAt, new Date()), eq(tasks.assigneeId, userId))),
   ]);
   return { bandeja: unread!.n, tareas: overdue!.n };
-}
+});

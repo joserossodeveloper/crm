@@ -5,6 +5,7 @@ import { formatTime } from "@/lib/format";
 import { MESSAGE_TYPE_LABELS } from "@/lib/whatsapp/rules";
 import type { ThreadMessage } from "@/server/queries/inbox";
 import { useApp } from "../context";
+import { useTenantPath } from "../link";
 import { cx, IconButton } from "../ui";
 
 const STATUS: Partial<Record<ThreadMessage["status"], { label: string; icon: ReactNode }>> = {
@@ -38,8 +39,8 @@ const size = (bytes: number | null) =>
   bytes ? (bytes > 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "";
 
 function Media({ m }: { m: ThreadMessage }) {
+  const src = useTenantPath()(`/api/archivos/${m.mediaId}`);
   if (!m.mediaId) return null;
-  const src = `/api/archivos/${m.mediaId}`;
   if (m.mediaStatus === "error") {
     return (
       <a href={src} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-danger underline">

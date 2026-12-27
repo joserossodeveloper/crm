@@ -1,7 +1,9 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
+import { runInTenant } from "@/db";
 import { currentUser, type SessionUser } from "./auth";
+import { requestTenant } from "./tenants";
 
 export type ActionResult<T = unknown> =
   | { ok: true; message?: string; data?: T; redirectTo?: string }
@@ -56,14 +58,19 @@ export async function runAction<S extends z.ZodType, T>(
   }
 }
 
-/** Acción de servidor con sesión obligatoria, validación y errores legibles. */
+/** Acción de una empresa: solo ve sus datos y exige sesión en ella. Valida y devuelve errores legibles. */
 export function action<S extends z.ZodType, T = unknown>(schema: S, handler: Handler<S, T>, options: Options = {}) {
   return async (input: z.input<S> | FormData): Promise<ActionResult<T>> => {
-    const user = await currentUser();
-    if (!user) return { ok: false, error: "Tu sesión terminó. Vuelve a entrar para continuar." };
-    if (options.admin && user.role !== "admin") {
-      return { ok: false, error: "Solo un administrador puede hacer esto." };
-    }
-    return runAction(schema, input, (value) => handler(value, user));
+    const tenant = await requestTenant();
+    if (!tenant) return { ok: false, error: "Esta empresa ya no existe." };
+    if (tenant.status !== "activa") return { ok: false, error: "La cuenta de esta empresa está suspendida." };
+    return runInTenant(tenant, async (): Promise<ActionResult<T>> => {
+      const user = await currentUser();
+      if (!user) return { ok: false, error: "Tu sesión terminó. Vuelve a entrar para continuar." };
+      if (options.admin && user.role !== "admin") {
+        return { ok: false, error: "Solo un administrador puede hacer esto." };
+      }
+      return runAction(schema, input, (value) => handler(value, user));
+    });
   };
 }

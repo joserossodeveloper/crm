@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { formatDay, money, type Region } from "@/lib/format";
 import { quoteStatus } from "@/lib/labels";
 import type { Quote } from "@/db/schema";

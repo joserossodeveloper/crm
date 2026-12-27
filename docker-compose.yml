@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     ports:
       # Solo escucha en este equipo: hacia internet debe salir por un proxy con https.
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${CRM_PORT:-3000}:3000"
     environment:
       DATABASE_URL: postgres://crm:${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}@db:5432/crm
       APP_SECRET: ${APP_SECRET:?Define APP_SECRET en .env}

@@ -9,7 +9,7 @@ import { normalizePhone } from "@/lib/phone";
 import { windowOpen } from "@/lib/whatsapp/rules";
 import { action, UserError } from "../action";
 import { loadSettings } from "../settings";
-import { appUrl } from "../url";
+import { tenantUrl } from "../url";
 import { clientFrom, isConnected, readConfig } from "../whatsapp/config";
 import { addInternalNote, openConversation, retryMessage, sendMessage } from "../whatsapp/send";
 import { simulateInbound } from "../whatsapp/webhook";
@@ -139,7 +139,7 @@ export const sendQuote = action(z.object({ quoteId: f.id }), async ({ quoteId },
     );
   }
   const total = money(quote.total, { currency: quote.currency, country: settings.country });
-  const link = `${await appUrl()}/c/${quote.publicToken}`;
+  const link = await tenantUrl(`/c/${quote.publicToken}`);
   // Se marca antes de enviar: el enlace solo muestra cotizaciones que ya no son borrador.
   await db.update(quotes).set({ status: "enviada" }).where(and(eq(quotes.id, quoteId), eq(quotes.status, "borrador")));
   const message = await sendMessage(

@@ -5,10 +5,11 @@ import { contacts, conversations, mediaFiles, messages, quickReplies, users, waT
 import { windowClosesAt, windowOpen } from "@/lib/whatsapp/rules";
 import { matches, phoneMatches } from "../sql";
 import { getContact } from "./crm";
+import { scoped } from "../tenants";
 
 export type InboxFilter = "todas" | "mias" | "sin_leer" | "sin_asignar" | "cerradas";
 
-export async function listConversations(filter: InboxFilter, q: string, userId: string, limit = 60) {
+export const listConversations = scoped(async function listConversations(filter: InboxFilter, q: string, userId: string, limit: number = 60) {
   const search = q.trim();
   return db
     .select({
@@ -38,12 +39,12 @@ export async function listConversations(filter: InboxFilter, q: string, userId: 
     )
     .orderBy(desc(conversations.lastMessageAt))
     .limit(limit);
-}
+});
 export type InboxItem = Awaited<ReturnType<typeof listConversations>>[number];
 
 const THREAD_LIMIT = 300;
 
-export async function getThread(conversationId: string) {
+export const getThread = scoped(async function getThread(conversationId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return null;
   const [conversation] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
   if (!conversation) return null;
@@ -104,10 +105,10 @@ export async function getThread(conversationId: string) {
     truncated: rows.length === THREAD_LIMIT,
     messages: rows.reverse(),
   };
-}
+});
 export type Thread = NonNullable<Awaited<ReturnType<typeof getThread>>>;
 export type ThreadMessage = Thread["messages"][number];
 
-export const getQuickReplies = () => db.select().from(quickReplies).orderBy(asc(quickReplies.shortcut));
-export const getTemplates = () =>
-  db.select().from(waTemplates).orderBy(sql`${waTemplates.status} <> 'APPROVED'`, asc(waTemplates.name));
+export const getQuickReplies = scoped(async () => db.select().from(quickReplies).orderBy(asc(quickReplies.shortcut)));
+export const getTemplates = scoped(async () =>
+  db.select().from(waTemplates).orderBy(sql`${waTemplates.status} <> 'APPROVED'`, asc(waTemplates.name)));

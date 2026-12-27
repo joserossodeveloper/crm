@@ -90,7 +90,7 @@ export async function nextAssignee(tx: Db): Promise<string | null> {
     tx
       .select({ id: users.id })
       .from(users)
-      .where(role ? and(eq(users.active, true), eq(users.role, role)) : eq(users.active, true))
+      .where(and(eq(users.active, true), eq(users.isSupport, false), role ? eq(users.role, role) : undefined))
       .orderBy(sql`${users.lastAssignedAt} asc nulls first`, asc(users.createdAt))
       .limit(1);
   const [user] = (await pick("vendedor")).concat(await pick());

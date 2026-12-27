@@ -36,6 +36,12 @@ const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "
 
 export type BusinessHours = Record<string, { from: string; to: string } | null>;
 
+/*
+ * Tablas de UNA empresa. Cada empresa tiene su propia copia en un esquema de PostgreSQL
+ * ("emp_<id>"), así que aquí no hace falta ninguna columna que diga de quién es cada fila.
+ * Lo que es común a todas (la lista de empresas, los administradores) está en platform.ts.
+ */
+
 /** Una sola fila (id = 1) con la configuración de la empresa. */
 export const settings = pgTable("settings", {
   id: integer("id").primaryKey().default(1),
@@ -80,6 +86,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: text("role", { enum: ["admin", "vendedor"] }).notNull().default("vendedor"),
   active: boolean("active").notNull().default(true),
+  /** Acceso de la plataforma para dar soporte: no tiene contraseña ni recibe clientes asignados. */
+  isSupport: boolean("is_support").notNull().default(false),
   lastAssignedAt: ts("last_assigned_at"),
   lastLoginAt: ts("last_login_at"),
   createdAt: createdAt(),
@@ -97,12 +105,6 @@ export const sessions = pgTable(
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
 );
-
-export const loginAttempts = pgTable("login_attempts", {
-  key: text("key").primaryKey(),
-  count: integer("count").notNull().default(0),
-  resetAt: ts("reset_at").notNull(),
-});
 
 const ownerId = (name = "owner_id") =>
   uuid(name).references(() => users.id, { onDelete: "set null" });

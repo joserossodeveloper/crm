@@ -1,97 +1,61 @@
 "use server";
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db } from "@/db";
-import { settings, users } from "@/db/schema";
+import { db, runInTenant } from "@/db";
+import { users } from "@/db/schema";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import * as f from "@/lib/fields";
-import { COUNTRIES } from "@/lib/labels";
 import { action, type ActionResult, runAction, UserError } from "../action";
-import {
-  clearAttempts,
-  createSession,
-  destroySession,
-  recordFailedAttempt,
-  revokeSessions,
-  tooManyAttempts,
-} from "../auth";
-import { loadDemoData } from "../demo";
-import { ensureStages, loadSettings } from "../settings";
-
-const setupSchema = z.object({
-  companyName: f.required("Escribe el nombre de tu empresa.", 120),
-  country: z.enum(COUNTRIES.map((c) => c.code), "Elige tu país."),
-  name: f.required("Escribe tu nombre.", 120),
-  email: f.requiredEmail,
-  password: f.password,
-  demo: f.checkbox,
-});
-
-/** Primer arranque: crea la empresa y su administrador. Solo funciona si todavía no hay usuarios. */
-export async function setup(input: FormData): Promise<ActionResult> {
-  return runAction(setupSchema, input, async (v) => {
-    const passwordHash = await hashPassword(v.password);
-    await loadSettings();
-    const user = await db.transaction(async (tx) => {
-      // Bloquea la fila de configuración: dos registros simultáneos no crean dos administradores.
-      await tx.select().from(settings).where(eq(settings.id, 1)).for("update");
-      const [existing] = await tx.select({ n: count() }).from(users);
-      if (existing!.n > 0) throw new UserError("El CRM ya está configurado. Entra con tu correo y contraseña.");
-      const country = COUNTRIES.find((c) => c.code === v.country)!;
-      await tx
-        .update(settings)
-        .set({
-          companyName: v.companyName,
-          companyEmail: v.email,
-          country: country.code,
-          currency: country.currency,
-          timezone: country.timezone,
-        })
-        .where(eq(settings.id, 1));
-      const [created] = await tx
-        .insert(users)
-        .values({ name: v.name, email: v.email, passwordHash, role: "admin" })
-        .returning({ id: users.id });
-      return created!;
-    });
-    await ensureStages();
-    if (v.demo) await loadDemoData(user.id);
-    await createSession(user.id);
-    return { redirectTo: "/" };
-  });
-}
+import { clearAttempts, recordFailedAttempt, tooManyAttempts } from "../attempts";
+import { createSession, destroySession, revokeSessions } from "../auth";
+import { type Account, accountsFor, activeTenants, requestTenant, scoped } from "../tenants";
 
 const DUMMY_HASH = `scrypt:${Buffer.alloc(16).toString("base64")}:${Buffer.alloc(64).toString("base64")}`;
 
-export async function login(input: FormData): Promise<ActionResult> {
+/** Empresas a las que se puede entrar con un correo y una contraseña, cuando son varias. */
+export type LoginChoices = { choices: { slug: string; name: string }[] };
+
+/**
+ * Entrada al CRM. Desde /<empresa>/entrar solo busca en esa empresa; desde /entrar, en todas.
+ * Cada empresa guarda sus propias contraseñas, así que ninguna puede dar acceso a otra.
+ */
+export async function login(input: FormData): Promise<ActionResult<LoginChoices>> {
   const schema = z.object({ email: f.requiredEmail, password: z.string().min(1, "Escribe tu contraseña.").max(200) });
   return runAction(schema, input, async ({ email, password }) => {
     if (await tooManyAttempts(email)) {
       throw new UserError("Demasiados intentos fallidos. Espera 15 minutos y vuelve a intentarlo.");
     }
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    // Se calcula siempre, para no revelar por el tiempo de respuesta si el correo existe.
-    const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !valid) {
+    const here = await requestTenant();
+    if (here && here.status !== "activa") throw new UserError("La cuenta de esta empresa está suspendida.");
+    const accounts = await accountsFor(email, here ? [here] : await activeTenants());
+    // Se calcula siempre al menos una vez, para no revelar por el tiempo de respuesta si el correo existe.
+    if (!accounts.length) await verifyPassword(password, DUMMY_HASH);
+    const valid: Account[] = [];
+    for (const account of accounts) if (await verifyPassword(password, account.passwordHash)) valid.push(account);
+    if (!valid.length) {
       await recordFailedAttempt(email);
       throw new UserError("El correo o la contraseña no son correctos.");
     }
-    if (!user.active) throw new UserError("Tu acceso está desactivado. Habla con el administrador.");
+    const open = valid.filter((account) => account.active);
+    if (!open.length) throw new UserError("Tu acceso está desactivado. Habla con el administrador.");
     await clearAttempts(email);
-    await createSession(user.id);
-    return { redirectTo: "/" };
+    for (const { tenant, userId } of open) await runInTenant(tenant, () => createSession(userId));
+    if (here) return { redirectTo: "/" };
+    if (open.length === 1) return { redirectTo: `/${open[0]!.tenant.slug}` };
+    return { data: { choices: open.map(({ tenant }) => ({ slug: tenant.slug, name: tenant.name })) } };
   });
 }
 
-export async function logout(): Promise<ActionResult> {
+export const logout = scoped(async (): Promise<ActionResult> => {
   await destroySession();
-  return { ok: true, redirectTo: "/entrar" };
-}
+  return { ok: true };
+});
 
 export const saveProfile = action(
   z.object({ name: f.required("Escribe tu nombre.", 120), email: f.requiredEmail }),
   async (v, user) => {
+    if (user.isSupport) throw new UserError("El acceso de soporte no tiene perfil en la empresa.");
     const [taken] = await db
       .select({ id: users.id })
       .from(users)
